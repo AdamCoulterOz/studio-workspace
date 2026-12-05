@@ -37,7 +37,12 @@ if (env.MCP_TRANSPORT === "stdio") {
   const onUpload = lab ? uploadCallback(lab, store, maxFileBytes) : undefined;
 
   createServer(async (req: IncomingMessage, res: ServerResponse) => {
-    const p = new URL(req.url ?? "/", "http://local").pathname;
+    let p: string;
+    try {
+      p = new URL(req.url ?? "/", "http://local").pathname;
+    } catch {
+      return void res.writeHead(400).end("Bad request");
+    }
     if (p === "/healthz") return void res.writeHead(200).end("ok");
     if (p === hookPath && req.method === "POST" && onUpload) return onUpload(req, res);
     if (p !== mcpPath) return void res.writeHead(404).end("Not found");

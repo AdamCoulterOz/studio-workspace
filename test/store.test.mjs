@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { createServer } from "node:http";
+import net from "node:net";
 import { createHash } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -12,7 +13,7 @@ import { WorkspaceStore, WorkspaceError, checkPath, newId, validId, safeFileName
 import { buildMcpServer } from "../dist/mcp.js";
 import { createWebHandler } from "../dist/web.js";
 import { uploadCallback } from "../dist/uploads.js";
-import { isPublicAddress } from "../dist/fetch.js";
+import { isPublicAddress, pinnedLookup } from "../dist/fetch.js";
 
 const tmp = () => fs.mkdtemp(path.join(os.tmpdir(), "ws-"));
 const bytes = (s) => Readable.from([Buffer.from(s)]);
@@ -175,4 +176,46 @@ test("lab-app upload callback", async () => {
   } finally {
     s.close();
   }
+});
+
+test("review fixes: concurrent uploads, linked log, bad URLs", async () => {
+  const root = await tmp();
+  const store = new WorkspaceStore(root, "workspace");
+  const w = await store.create("Race");
+  // Two uploads of the same name at once both keep their bytes.
+  const slow = (s) => Readable.from((async function* () { await new Promise((r) => setTimeout(r, 30)); yield Buffer.from(s); })());
+  const [a, b] = await Promise.all([
+    store.addFile(w.id, "sources", "same.stl", slow("one"), { maxBytes: 100 }),
+    store.addFile(w.id, "sources", "same.stl", slow("two"), { maxBytes: 100 }),
+  ]);
+  assert.deepEqual([a.path, b.path].sort(), ["sources/same-2.stl", "sources/same.stl"]);
+  assert.equal((await store.files(w.id)).length, 2);
+  // A log replaced by a link is refused, not followed.
+  const outside = path.join(root, "outside.jsonl");
+  await fs.writeFile(outside, JSON.stringify({ secret: 1 }) + "\n");
+  await fs.rm(path.join(root, w.id, "log.jsonl"));
+  await fs.symlink(outside, path.join(root, w.id, "log.jsonl"));
+  await assert.rejects(store.log(w.id), WorkspaceError);
+  // A request target that is not a URL gets 400 and the server keeps running.
+  const { s, url } = await listen(createWebHandler(store, { maxFileBytes: 1000 }));
+  try {
+    const port = new URL(url).port;
+    const raw = await new Promise((resolve) => {
+      const sock = net.connect(Number(port), "127.0.0.1", () => sock.end("GET //[ HTTP/1.1\r\nHost: x\r\n\r\n"));
+      let d = ""; sock.on("data", (c) => (d += c)); sock.on("end", () => resolve(d)); sock.on("error", () => resolve(d));
+    });
+    assert.match(raw, /^HTTP\/1.1 400/);
+    assert.equal((await fetch(`${url}/healthz`)).status, 200);
+  } finally {
+    s.close();
+  }
+});
+
+test("pinned lookup answers in list mode too", () => {
+  const lookup = pinnedLookup({ address: "93.184.215.14", family: 4 });
+  let got;
+  lookup("x", { all: true }, (...a) => (got = a));
+  assert.deepEqual(got, [null, [{ address: "93.184.215.14", family: 4 }]]);
+  lookup("x", {}, (...a) => (got = a));
+  assert.deepEqual(got, [null, "93.184.215.14", 4]);
 });

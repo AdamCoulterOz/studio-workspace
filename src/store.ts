@@ -208,7 +208,20 @@ export class WorkspaceStore {
   }
 
   async log(id: string): Promise<LogEntry[]> {
-    const raw = await fs.readFile(path.join(this.dir(id), "log.jsonl"), "utf8").catch((e) => (e.code === "ENOENT" ? "" : Promise.reject(e)));
+    const file = path.join(this.dir(id), "log.jsonl");
+    await this.noLinks(file);
+    let raw = "";
+    try {
+      const h = await fs.open(file, C.O_RDONLY | C.O_NOFOLLOW);
+      try {
+        raw = await h.readFile("utf8");
+      } finally {
+        await h.close().catch(() => {});
+      }
+    } catch (e: any) {
+      if (e.code === "ELOOP") fail("UNSAFE_PATH", "The workspace log is a link.");
+      if (e.code !== "ENOENT") throw e;
+    }
     const out: LogEntry[] = [];
     for (const line of raw.split("\n")) {
       if (!line.trim()) continue;
@@ -296,10 +309,9 @@ export class WorkspaceStore {
     bytes: AsyncIterable<Uint8Array>,
     opts: { maxBytes: number; source?: Record<string, unknown>; expectSha256?: string },
   ): Promise<{ path: string; size: number; sha256: string }> {
-    const rel = await this.freePath(id, folder, fileName);
-    const abs = await this.resolve(id, rel);
-    await fs.mkdir(path.dirname(abs), { recursive: true, mode: 0o2770 });
-    const tmp = path.join(path.dirname(abs), `.incoming-${randomBytes(8).toString("hex")}`);
+    const dir = await this.resolve(id, `${folder}/${safeFileName(fileName)}`).then(path.dirname);
+    await fs.mkdir(dir, { recursive: true, mode: 0o2770 });
+    const tmp = path.join(dir, `.incoming-${randomBytes(8).toString("hex")}`);
     const hash = createHash("sha256");
     let size = 0;
     const h = await fs.open(tmp, C.O_WRONLY | C.O_CREAT | C.O_EXCL | C.O_NOFOLLOW, 0o660);
@@ -322,9 +334,19 @@ export class WorkspaceStore {
       await fs.rm(tmp, { force: true });
       fail("HASH_MISMATCH", "The file's SHA-256 does not match what was expected.");
     }
+    // Choose the name only now, and take the next one if another upload took it
+    // meanwhile: link() never overwrites.
+    let rel = "";
     try {
-      // link() refuses to overwrite, so a file that appeared meanwhile is kept.
-      await fs.link(tmp, abs);
+      for (let tries = 0; ; tries++) {
+        rel = await this.freePath(id, folder, fileName);
+        try {
+          await fs.link(tmp, await this.resolve(id, rel));
+          break;
+        } catch (e: any) {
+          if (e.code !== "EEXIST" || tries >= 20) throw e;
+        }
+      }
     } finally {
       await fs.rm(tmp, { force: true });
     }

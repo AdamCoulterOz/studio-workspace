@@ -36,6 +36,12 @@ async function publicAddress(host: string): Promise<{ address: string; family: n
   return all[0];
 }
 
+/** A lookup that always answers the checked address. Node asks for a list when it may try several. */
+export function pinnedLookup(addr: { address: string; family: number }) {
+  return (_host: string, opts: unknown, cb: (...args: any[]) => void) =>
+    (opts as { all?: boolean } | undefined)?.all ? cb(null, [addr]) : cb(null, addr.address, addr.family);
+}
+
 export interface Download {
   response: IncomingMessage;
   finalUrl: URL;
@@ -55,7 +61,7 @@ export async function openPublicUrl(raw: string, maxRedirects = 5, timeoutMs = 6
     const addr = await publicAddress(host);
     const response = await new Promise<IncomingMessage>((resolve, reject) => {
       const req = https.get(url, {
-        lookup: (_h, _o, cb) => (cb as any)(null, addr.address, addr.family),
+        lookup: pinnedLookup(addr),
         headers: { "user-agent": "studio-workspace/0.1", accept: "*/*" },
         timeout: timeoutMs,
       }, resolve);

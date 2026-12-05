@@ -3,10 +3,11 @@
 // must also carry a custom header and a same-site Origin, so another site open
 // in the same browser can't make them.
 
-import { createReadStream, readFileSync } from "node:fs";
+import { constants as C, readFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 import { WorkspaceError, safeFileName, type WorkspaceStore } from "./store.js";
 
@@ -47,7 +48,12 @@ async function readJson(req: IncomingMessage, max = 16384): Promise<any> {
 
 export function createWebHandler(store: WorkspaceStore, opts: { maxFileBytes: number }) {
   return async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? "/", "http://local");
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://local");
+    } catch {
+      return void res.writeHead(400).end("Bad request");
+    }
     const p = url.pathname;
     try {
       if (p === "/healthz") return void res.writeHead(200).end("ok");
@@ -70,8 +76,12 @@ export function createWebHandler(store: WorkspaceStore, opts: { maxFileBytes: nu
         if (action === "/file" && req.method === "GET") {
           const rel = url.searchParams.get("path") ?? "";
           const abs = await store.resolve(id, rel);
-          const st = await fs.stat(abs).catch(() => null);
-          if (!st?.isFile()) return send(res, 404, { error: "not found" });
+          const h = await fs.open(abs, C.O_RDONLY | C.O_NOFOLLOW).catch(() => null);
+          const st = h && (await h.stat().catch(() => null));
+          if (!h || !st?.isFile()) {
+            await h?.close().catch(() => {});
+            return send(res, 404, { error: "not found" });
+          }
           const ext = path.extname(abs).toLowerCase();
           const inline = url.searchParams.get("view") === "1" && TYPES[ext] && ext !== ".svg";
           res.writeHead(200, {
@@ -81,7 +91,8 @@ export function createWebHandler(store: WorkspaceStore, opts: { maxFileBytes: nu
             "x-content-type-options": "nosniff",
             "cache-control": "no-store",
           });
-          return void createReadStream(abs).pipe(res);
+          // The file stays open even if the workspace is deleted meanwhile; a read error ends the response.
+          return void pipeline(h.createReadStream(), res).catch(() => res.destroy());
         }
         if (action === "/upload" && req.method === "POST") {
           if (!sameSite(req)) return send(res, 403, { error: "forbidden" });
