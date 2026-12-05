@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workspaces · 3D Studio</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f7f7f5; --card:#fff; --ink:#1d1d1b; --quiet:#6b6b66; --line:#e3e3de; --accent:#2f6fde; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --card:#1f1f1d; --ink:#ececea; --quiet:#9a9a94; --line:#33332f; --accent:#6c9cf0; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:12px; padding:16px 24px; border-bottom:1px solid var(--line); }
+  header a { color:inherit; text-decoration:none; font-weight:600; font-size:17px; }
+  main { max-width:960px; margin:0 auto; padding:24px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .quiet { color:var(--quiet); font-size:13px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  input, button { font:inherit; padding:8px 12px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:inherit; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; cursor:pointer; }
+  button { cursor:pointer; }
+  .list { margin-top:16px; display:grid; gap:8px; }
+  .item { display:flex; justify-content:space-between; gap:12px; padding:12px 16px; background:var(--card); border:1px solid var(--line); border-radius:10px; color:inherit; text-decoration:none; }
+  .item:hover { border-color:var(--accent); }
+  table { width:100%; border-collapse:collapse; margin-top:8px; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th, td { text-align:left; padding:8px 12px; border-bottom:1px solid var(--line); font-size:14px; vertical-align:middle; }
+  th { color:var(--quiet); font-weight:500; }
+  th.num, td.num { text-align:right; white-space:nowrap; }
+  img.thumb { width:48px; height:48px; object-fit:cover; border-radius:6px; display:block; }
+  .drop { margin-top:16px; padding:24px; border:2px dashed var(--line); border-radius:10px; text-align:center; color:var(--quiet); }
+  .drop.over { border-color:var(--accent); color:var(--ink); }
+  h2 { font-size:15px; margin:24px 0 4px; }
+  code { font-size:13px; }
+  .error { color:#c0392b; margin-top:8px; }
+</style>
+</head>
+<body>
+<header><a href="#/">Workspaces</a><span class="quiet">3D Studio</span></header>
+<main id="app"></main>
+<script>
+const app = document.getElementById('app');
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k instanceof Node ? k : String(k));
+  return e;
+};
+const api = async (url, opts = {}) => {
+  const r = await fetch(url, { ...opts, headers: { 'x-studio': '1', ...(opts.headers || {}) } });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.message || body.error || r.statusText);
+  return body;
+};
+const size = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+const when = s => s ? new Date(s).toLocaleString() : '';
+const IMG = /\.(png|jpe?g|webp|gif)$/i;
+
+async function home() {
+  const err = el('div', { class: 'error' });
+  const name = el('input', { placeholder: 'New workspace name', 'aria-label': 'New workspace name' });
+  const create = async () => {
+    try { const r = await api('/api/workspaces', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.value }) }); location.hash = '#/w/' + r.id; }
+    catch (e) { err.textContent = e.message; }
+  };
+  name.addEventListener('keydown', e => { if (e.key === 'Enter') create(); });
+  const list = el('div', { class: 'list' }, el('div', { class: 'quiet' }, 'Loading…'));
+  app.replaceChildren(el('h1', {}, 'Workspaces'), el('div', { class: 'quiet' }, 'One folder per job, shared by Browse, Model, Slice and Print.'),
+    el('div', { class: 'row', style: 'margin-top:16px' }, name, el('button', { class: 'primary', onclick: create }, 'Create')), err, list);
+  try {
+    const { workspaces } = await api('/api/workspaces');
+    list.replaceChildren(...(workspaces.length ? workspaces.map(w => el('a', { class: 'item', href: '#/w/' + w.id },
+      el('div', {}, el('div', { style: 'font-weight:600' }, w.name), el('div', { class: 'quiet' }, el('code', {}, w.id))),
+      el('div', { class: 'quiet', style: 'text-align:right' }, w.files + (w.files === 1 ? ' file' : ' files'), el('br'), when(w.updated)))) : [el('div', { class: 'quiet' }, 'No workspaces yet.')]));
+  } catch (e) { list.replaceChildren(el('div', { class: 'error' }, e.message)); }
+}
+
+async function workspace(id) {
+  app.replaceChildren(el('div', { class: 'quiet' }, 'Loading…'));
+  let w;
+  try { w = await api('/api/w/' + id); } catch (e) { app.replaceChildren(el('div', { class: 'error' }, e.message)); return; }
+  const fileUrl = (p, view) => `/api/w/${id}/file?path=${encodeURIComponent(p)}${view ? '&view=1' : ''}`;
+  const status = el('div', { class: 'quiet' });
+  const drop = el('div', { class: 'drop' }, 'Drop files here to add them to sources/, or ', el('label', { style: 'text-decoration:underline;cursor:pointer' }, 'choose files', el('input', { type: 'file', multiple: '', style: 'display:none', onchange: e => upload(e.target.files) })));
+  async function upload(files) {
+    for (const f of files) {
+      status.textContent = 'Uploading ' + f.name + '…';
+      try { await api(`/api/w/${id}/upload?filename=${encodeURIComponent(f.name)}`, { method: 'POST', body: f }); }
+      catch (e) { status.textContent = f.name + ': ' + e.message; return; }
+    }
+    workspace(id);
+  }
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('over'); upload(e.dataTransfer.files); });
+  const groups = { sources: 'Sources: downloads and uploads', design: 'Design: Model app', slice: 'Slice: sliced plates' };
+  const sections = Object.entries(groups).map(([folder, title]) => {
+    const files = w.files.filter(f => f.path.startsWith(folder + '/'));
+    return [el('h2', {}, title), files.length ? el('table', {},
+      el('tr', {}, el('th', {}, ''), el('th', {}, 'File'), el('th', {}, 'From'), el('th', { class: 'num' }, 'Size'), el('th', { class: 'num' }, 'Changed')),
+      files.map(f => el('tr', {},
+        el('td', {}, IMG.test(f.path) ? el('img', { class: 'thumb', src: fileUrl(f.path, true), alt: '' }) : ''),
+        el('td', {}, el('a', { href: fileUrl(f.path) }, f.path.slice(folder.length + 1))),
+        el('td', { class: 'quiet' }, f.source?.site ? f.source.site : f.source?.url ? new URL(f.source.url).hostname : f.source?.upload !== undefined ? 'upload' : f.added_by || ''),
+        el('td', { class: 'num' }, size(f.size)), el('td', { class: 'num quiet' }, when(f.modified))))) : el('div', { class: 'quiet' }, 'Nothing here yet.')];
+  });
+  app.replaceChildren(el('h1', {}, w.name), el('div', { class: 'quiet' }, 'ID ', el('code', {}, w.id), ' · created ' + when(w.created)),
+    w.notes ? el('p', {}, w.notes) : '', drop, status, ...sections.flat());
+}
+
+function route() {
+  const m = /^#\/w\/([a-z0-9-]+)/.exec(location.hash);
+  m ? workspace(m[1]) : home();
+}
+addEventListener('hashchange', route);
+route();
+</script>
+</body>
+</html>

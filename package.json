@@ -1,0 +1,22 @@
+{
+  "name": "studio-workspace",
+  "version": "0.1.0",
+  "description": "Shared workspaces for 3D Studio: one folder per job that the Browse, Model, Slice and Print apps all use",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^6.0.3"
+  },
+  "engines": { "node": ">=22" }
+}
