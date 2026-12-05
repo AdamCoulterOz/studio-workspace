@@ -9,7 +9,7 @@ build:
   dockerfile: Dockerfile
   args:
     REPO: AdamCoulterOz/studio-workspace
-    REF: "0316920493274f6e6c224ae111600eeb16e3d6b4"
+    REF: "ce249306de492f2072139f2a48dbc0784bad9c08"
     DIR: .
 mcp:
   port: 3000
