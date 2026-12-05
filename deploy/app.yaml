@@ -1,0 +1,62 @@
+# Workspace: 3D Studio's shared workspaces. Offers the `workspaces` share the
+# other four apps mount read-write. Needs lab-app 0.8.0 (HomeLab-Apps PR 47) for web.site.
+# Bundle: send deploy/Dockerfile. It builds the public repo at REF.
+apiVersion: homelab/v1
+owner: 3d-printing
+name: workspace
+display: { name: Workspace, icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/filebrowser.svg }
+build:
+  dockerfile: Dockerfile
+  args:
+    REPO: AdamCoulterOz/studio-workspace
+    REF: "0316920493274f6e6c224ae111600eeb16e3d6b4"
+    DIR: .
+mcp:
+  port: 3000
+  path: /mcp
+  guide:
+    summary: >-
+      Use to create and manage 3D Studio workspaces, the shared folder per job that Browse, Model, Slice and Print all work in, and to bring files into one by link or upload.
+    body: |
+      # Workspaces
+
+      A workspace is one folder per job (a bracket, a gift, a repair). Every 3D Studio app takes its
+      ID, like `headphone-stand-7k2p`, and names files by path inside it:
+
+      - `sources/`: files brought in (uploads, links, Browse downloads)
+      - `design/`: the Model app's designs
+      - `slice/`: the Slice app's sliced plates
+
+      Files never pass through the conversation: apps read each other's files from the workspace by path.
+
+      ## Tools
+
+      1. `workspace_list` first, to reuse a workspace that already fits the job. Otherwise `workspace_create`
+         with a short plain name. Give the person its `web_url` to see the files in their browser.
+      2. `workspace_files` lists files with size, SHA-256 and where each came from.
+      3. `workspace_import_url` saves a public https link into `sources/`. For a model site, prefer Browse's
+         own tool that adds a model to a workspace.
+      4. `workspace_upload_link` gives a one-use link for a file the person has on their computer. Hand them
+         the link (or its `send_with` command); the file lands in `sources/`.
+      5. `workspace_read` returns a small text file's contents, for example a script or notes.
+      6. `workspace_rename` changes the name shown, never the ID. `workspace_delete` needs `confirm: true`
+         and only after the person asks; it moves the workspace to the bin.
+
+      Each app writes only its own folder; nothing overwrites a file (a new copy gets a number).
+web:
+  port: 3001
+  site: { name: studio, path: / }
+  auth:
+    mode: builtin
+offers:
+  - name: workspaces
+uploads:
+  - { name: file, mode: file, folder: /data/incoming, callback: /hooks/upload, port: mcp, max_size: 2GiB, ttl: 30m }
+data: true
+env:
+  WORKSPACE_PLATFORM_AUTH: "1"
+  WORKSPACE_ROOT: /shares/workspaces
+  WORKSPACE_UPLOAD_DIR: /data/incoming
+  WORKSPACE_MAX_FILE_BYTES: "2147483648"
+egress: [public]
+health: /healthz
