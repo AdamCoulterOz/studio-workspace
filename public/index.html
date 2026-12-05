@@ -60,7 +60,7 @@ async function home() {
   const err = el('div', { class: 'error' });
   const name = el('input', { placeholder: 'New workspace name', 'aria-label': 'New workspace name' });
   const create = async () => {
-    try { const r = await api('/api/workspaces', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.value }) }); location.hash = '#/w/' + r.id; }
+    try { const r = await api('api/workspaces', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: name.value }) }); location.hash = '#/w/' + r.id; }
     catch (e) { err.textContent = e.message; }
   };
   name.addEventListener('keydown', e => { if (e.key === 'Enter') create(); });
@@ -68,7 +68,7 @@ async function home() {
   app.replaceChildren(el('h1', {}, 'Workspaces'), el('div', { class: 'quiet' }, 'One folder per job, shared by Browse, Model, Slice and Print.'),
     el('div', { class: 'row', style: 'margin-top:16px' }, name, el('button', { class: 'primary', onclick: create }, 'Create')), err, list);
   try {
-    const { workspaces } = await api('/api/workspaces');
+    const { workspaces } = await api('api/workspaces');
     list.replaceChildren(...(workspaces.length ? workspaces.map(w => el('a', { class: 'item', href: '#/w/' + w.id },
       el('div', {}, el('div', { style: 'font-weight:600' }, w.name), el('div', { class: 'quiet' }, el('code', {}, w.id))),
       el('div', { class: 'quiet', style: 'text-align:right' }, w.files + (w.files === 1 ? ' file' : ' files'), el('br'), when(w.updated)))) : [el('div', { class: 'quiet' }, 'No workspaces yet.')]));
@@ -78,14 +78,14 @@ async function home() {
 async function workspace(id) {
   app.replaceChildren(el('div', { class: 'quiet' }, 'Loading…'));
   let w;
-  try { w = await api('/api/w/' + id); } catch (e) { app.replaceChildren(el('div', { class: 'error' }, e.message)); return; }
-  const fileUrl = (p, view) => `/api/w/${id}/file?path=${encodeURIComponent(p)}${view ? '&view=1' : ''}`;
+  try { w = await api('api/w/' + id); } catch (e) { app.replaceChildren(el('div', { class: 'error' }, e.message)); return; }
+  const fileUrl = (p, view) => `api/w/${id}/file?path=${encodeURIComponent(p)}${view ? '&view=1' : ''}`;
   const status = el('div', { class: 'quiet' });
   const drop = el('div', { class: 'drop' }, 'Drop files here to add them to sources/, or ', el('label', { style: 'text-decoration:underline;cursor:pointer' }, 'choose files', el('input', { type: 'file', multiple: '', style: 'display:none', onchange: e => upload(e.target.files) })));
   async function upload(files) {
     for (const f of files) {
       status.textContent = 'Uploading ' + f.name + '…';
-      try { await api(`/api/w/${id}/upload?filename=${encodeURIComponent(f.name)}`, { method: 'POST', body: f }); }
+      try { await api(`api/w/${id}/upload?filename=${encodeURIComponent(f.name)}`, { method: 'POST', body: f }); }
       catch (e) { status.textContent = f.name + ': ' + e.message; return; }
     }
     workspace(id);
